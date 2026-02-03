@@ -56,8 +56,13 @@ Returns:
     - trial_num: number of samples that were collected
     - sal_values: list of salinity values for each float
     - temp_values: list of temperature values for each float
-    - float_nums: float id
-
+    - pH_Vrs_values: list of pH Vrs values (only for navis floats)
+    - Ox_values: list of Oxygen values (only for navis floats)
+    - float_nums: list of all float ids
+    - navis_float_nums: list of navis float ids
+    - time_sleep: list of time elapsed between each sample
+    - ctd_only_state: boolean CTD only test true or false 
+    - ctd_nums: list of all ctd ids
 Parameters:
     - com_ports: ports connected to floats
     - num_tests: number of trials to run
@@ -86,6 +91,7 @@ def capture_data(com_ports, num_tests):
 
     #retrieves float id
     float_nums = []
+    ctd_nums = []
     for i in range(len(com_ports)):
         ser_float[i].write(b'n\r\n')
         time.sleep(1)
@@ -96,25 +102,57 @@ def capture_data(com_ports, num_tests):
             sys.exit()
         parts = parts[4]
         float_nums.append(int(parts))
-    user_check = float_nums.copy()
-    user_check[0] = str(user_check[0]) + "(REF)"
-    check = input("please confirm the float numbers(y/n): " + str(user_check)).strip().upper()
-    if check == 'N':
-        sys.exit()
-    elif check == 'Y':
-        print("continuing the script")
-    else:
-        print("invalid input")
-        sys.exit()
+    for i in range(len(com_ports)):
+        ser_float[i].write(b's')
+        time.sleep(1)
+    for i in range(len(com_ports)):
+        ser_float[i].write(b'n')
+    time.sleep(15)
+    for i in range(len(com_ports)):
+        out = ser_float[i].read_all().decode("utf-8", errors="ignore")
+        parts = out.split()
+        for i in range(len(parts)):
+            if 'number:' in parts[i]:
+                part = parts[i+1]
+        ctd_nums.append(int(part))
+    ctd_only = input("Is this a CTD only salinities batch? (y/n)").strip().upper()
+    if ctd_only == 'N':
+        user_check = float_nums.copy()
+        user_check[0] = str(user_check[0]) + "(REF)"
+        ctd_only_state = False
+        check = input("please confirm the float numbers(y/n): " + str(user_check)).strip().upper()
+        if check == 'N':
+            sys.exit()
+        elif check == 'Y':
+            print("continuing the script")
+        else:
+            print("invalid input")
+            sys.exit()
+    elif ctd_only == 'Y':
+        ctd_only_state = True
+        user_check = ctd_nums.copy()
+        user_check[0] = str(user_check[0]) + "(REF)"
+        check = input("please confirm the CTD numbers(y/n): " + str(user_check)).strip().upper()
+        if check == 'N':
+            sys.exit()
+        elif check == 'Y':
+            print("continuing the script")
+        else:
+            print("invalid input")
+            sys.exit()
+        
 
     #creates .log file for each float
     locations = []
     files = []
     for i, floats in enumerate(float_nums):
-        if len(str(floats)) == 4:
-            locations.append("n" + str(floats) + "_salinity_test" + ".log")
+        if ctd_only_state == False:
+            if len(str(floats)) == 4:
+                locations.append("n" + str(floats) + "_salinity_test" + ".log")
+            else:
+                locations.append(str(floats) + "_salinity_test"  + ".log")
         else:
-            locations.append(str(floats) + "_salinity_test"  + ".log")
+            locations.append(str(ctd_nums[i])+"_salinity_test.log")
         files.append(open(locations[i], 'a+'))
         ser_float[i].flush()
 
@@ -166,7 +204,7 @@ def capture_data(com_ports, num_tests):
         time.sleep(1)
         for j in range(len(float_nums)):
             if len(str(float_nums[j])) == 5:
-                ser_float[j].write(b's\r\n')
+                ser_float[j].write(b's')
         if navis_test == True:
             time_sleep = 75
             time.sleep(time_sleep-1)
@@ -190,12 +228,15 @@ def capture_data(com_ports, num_tests):
                     temp_value = parts[i]
                     temp_value = float(temp_value.replace('C',''))
                     temp_value = round(temp_value,4)
-                if parts[i].endswith("PSU"):
+                if 'PSU' in parts[i]:
                     sal_value = parts[i]
                     if ']' in sal_value:
                         sal_value = sal_value.replace(']','')
-                    sal_value = float(sal_value.replace('PSU',''))
-                    sal_value = round(sal_value,3)
+                    sal_value = sal_value.replace('PSU','')
+                    sal_value = sal_value.replace('>','')
+                    sal_value = sal_value.strip()
+                    sal_value = float(sal_value)
+                    sal_value = round(sal_value,4)
             if len(str(float_nums[j])) == 4:
                 V_values = [float(p.replace('V','')) for p in parts if p.endswith("V")]
                 Ox_value = float([p.replace('us','') for p in parts if p.endswith("us")][0])
@@ -207,11 +248,13 @@ def capture_data(com_ports, num_tests):
                 pH_Vrs_values[d].append(pH_Vrs_value)
 
 
-            line = "    P,T,S: " + str(press_value) + ' decibars, ' + str(temp_value) + 'C, ' + str(sal_value) + 'PSU'
+            line = f"    P,T,S: {press_value:.2f} decibars, {temp_value:.4f}C, {sal_value:.4f}PSU"
             if len(str(float_nums[j])) == 4:
-                line += '   pH: ' + str(pH_Vrs_value) + 'V'
-                line += '   Ox: ' + str(Ox_value) + 'us'
-            print(str(float_nums[j]) + " " + str(line))
+                line += (f", {pH_Vrs_value:.6f}V, " f"{Ox_value:.4f}us")
+            if ctd_only_state == True:
+                print(str(ctd_nums[j]) + " " + str(line))
+            else:
+                print(str(float_nums[j]) + " " + str(line))
             sal_values[j].append(sal_value)
             temp_values[j].append(temp_value)
             press_values[j].append(press_value)
@@ -233,7 +276,7 @@ def capture_data(com_ports, num_tests):
         ser_float[k].write(b'y\r\n')
 
     #runs analyze_data function to compare values against each other, as well as against the reference
-    analyze_data(trial_num, sal_values, temp_values, press_values, Ox_values, float_nums,navis_float_nums,files)
+    analyze_data(trial_num, sal_values, temp_values, press_values, Ox_values, float_nums,navis_float_nums,files,ctd_nums,ctd_only_state)
 
     #closes serial connections and files
     for f in files:
@@ -241,15 +284,16 @@ def capture_data(com_ports, num_tests):
     for ser in ser_float:
         ser.close()
 
-    return locations, trial_num, sal_values, temp_values,pH_Vrs_values,Ox_values, float_nums, navis_float_nums,time_sleep
+    return locations, trial_num, sal_values, temp_values,pH_Vrs_values,Ox_values, float_nums, navis_float_nums,time_sleep,ctd_only_state,ctd_nums
 
 """
 Behavior:
     - plots data using matplotlib. All salinity values for that trial are plotted against the trial number.
     - verifies that user has looked at the graph
     - sends salinity_test.log files to each float's directory in /net/alace
+    - if the test is a ctd only test, it sends .log files to the ctdonly directory in /net/alace
 Exceptions:
-    - none
+    - creates a CTD only directory if one does not exist already for CTD only tests
 Return:
     - none
 Parameters:
@@ -257,8 +301,12 @@ Parameters:
     - sal_values: list of salinity values over multiple trials.
     - float nums: list of float ids
     - locations: salinity_test.log file for each each float, to be sent to /net/alace/float_id
+    - time_sleep: time 
+    - ctd_only_state: boolean CTD only test true or false 
+    - ctd_nums: list of all ctd ids
+
 """
-def plot_data_salinity(trial_num, sal_values, float_nums,locations,time_sleep):
+def plot_data_salinity(trial_num, sal_values, float_nums,locations,time_sleep,ctd_only_state,ctd_nums):
     time_elapsed = []
     for i in trial_num:
         times = float(i*(time_sleep/60))
@@ -267,37 +315,65 @@ def plot_data_salinity(trial_num, sal_values, float_nums,locations,time_sleep):
     #plots salinity against trial number, x increments of 5
     plt.clf()
     plt.title('salinity test')
-    plt.xlabel('time elapsed(minutes))')
+    plt.xlabel('time elapsed(minutes)')
     plt.ylabel('salinity')
     colors = ['b', 'g', 'r', 'c', 'm', 'y', 'k']
-    plot_float_nums = [str(num) for num in float_nums]
-    plot_float_nums[0] += "(REF)"
-    for i in range(len(float_nums)):
-        plt.plot(time_elapsed, sal_values[i], marker='o', linestyle='-', color=colors[i], label = f"Float {plot_float_nums[i]}")
-    plt.xticks(time_elapsed[::max(1, len(trial_num)//20)])
+    if ctd_only_state == False:
+        plot_float_nums = [str(num) for num in float_nums]
+        plot_float_nums[0] += "(REF)"
+        for i in range(len(float_nums)):
+            plt.plot(time_elapsed, sal_values[i], marker='o', linestyle='-', color=colors[i], label = f"Float {plot_float_nums[i]}")
+    else: 
+        plot_ctd_nums = [str(num) for num in ctd_nums]
+        plot_ctd_nums[0] += "(REF)"
+        for i in range(len(ctd_nums)):
+            plt.plot(time_elapsed, sal_values[i], marker='o', linestyle='-', color=colors[i], label = f"CTD {plot_ctd_nums[i]}")
+    plt.xticks(time_elapsed[::max(1, len(trial_num)//10)])
     all_values = [val for sublist in sal_values for val in sublist]
     y_min = min(all_values)
     y_max = max(all_values)
-    padding = 0.02
+    padding = 0.001
     plt.ylim(y_min - padding, y_max + padding)
     plt.legend()
-    sal_plot_file = "" 
-    for i in range(1,len(float_nums)):
-        sal_plot_file += (str(float_nums[i])+"_")
+    sal_plot_file = ""
+    if ctd_only_state == False:
+        for i in range(1,len(float_nums)):
+            sal_plot_file += (str(float_nums[i])+"_")
+    else:
+        for i in range(1,len(ctd_nums)):
+            sal_plot_file += (str(ctd_nums[i])+"_")
     plt.savefig(sal_plot_file + "salinity_plot.png", dpi=300)
-
+    path_to_sal_file = sal_plot_file + "salinity_plot.png"
+    
     #sends files to /net/alace/floatid
-    linux_pc = False
+    linux_pc = True
     if linux_pc == True:
-        destination_files = []
-        for filename,float_id in zip(locations, float_nums):
-            destination_files.append(f"/net/alace/{float_id}/{filename}")
-        for dest_file,og_file in zip(destination_files,locations):
-            shutil.copyfile(og_file, dest_file)
+        sal_destination_files = []
+        plot_destination_files = []
+        for filename,float_id,ctd_num in zip(locations, float_nums,ctd_nums):
+            if ctd_only_state == False:
+                if len(str(float_id)) == 4:
+                    sal_destination_files.append(f"/net/navis/{float_id}/{filename}")
+                    plot_destination_files.append(f"/net/navis/{float_id}/{path_to_sal_file}")
+                else:
+                    sal_destination_files.append(f"/net/alace/{float_id}/{filename}")
+                    plot_destination_files.append(f"/net/alace/{float_id}/{path_to_sal_file}")
+            else:
+                directory_name = f"/net/alace/SalTestCTDonly/{ctd_num}"
+                try:
+                    os.mkdir(directory_name)
+                except FileExistsError:
+                    hi = 'hi'        
+                sal_destination_files.append(f"/net/alace/SalTestCTDonly/{ctd_num}/{filename}")
+                plot_destination_files.append(f"/net/alace/SalTestCTDonly/{ctd_num}/{path_to_sal_file}")
+        for sal_dest_file,plot_dest_file,og_file in zip(sal_destination_files,plot_destination_files,locations):
+            shutil.copyfile(og_file, sal_dest_file)
+            shutil.copyfile(path_to_sal_file,plot_dest_file)
+            
 
 """
 Behavior:
-    - plots data using matplotlib. All temperature values for that trial are plotted against the trial number.
+    - plots temperature data using matplotlib. All temperature values for that trial are plotted against the trial number.
     - verifies that user has looked at the graph
     - saves temperature .log files locally temporarily
 Exceptions:
@@ -308,8 +384,12 @@ Parameters:
     - trial_num: list of sample number
     - sal_values: list of salinity values over multiple trials.
     - float nums: list of float ids
+    - locations: list of destinations for files
+    - time_sleep: list containing time elapsed between each sample
+    - ctd_only_state: boolean CTD only test true or false
+    - ctd_nums: list of all ctd ids
 """
-def plot_data_temperature(trial_num, temp_values, float_nums,time_sleep):
+def plot_data_temperature(trial_num, temp_values, float_nums,locations,time_sleep, ctd_only_state, ctd_nums):
     #plots temperature against trial number
     time_elapsed = []
     for i in trial_num:
@@ -321,20 +401,49 @@ def plot_data_temperature(trial_num, temp_values, float_nums,time_sleep):
     plt.xlabel('time elapsed(minutes)')
     plt.ylabel('temperature')
     colors = ['b', 'g', 'r', 'c', 'm', 'y', 'k']
-    plot_float_nums = [str(num) for num in float_nums]
-    plot_float_nums[0] += "(REF)"
-    for i in range(len(float_nums)):
-        plt.plot(time_elapsed, temp_values[i], marker='o', linestyle='-', color=colors[i], label = f"Float {plot_float_nums[i]}")
-    plt.xticks(time_elapsed[::max(1, len(trial_num)//20)])
+    if ctd_only_state == False:
+        plot_float_nums = [str(num) for num in float_nums]
+        plot_float_nums[0] += "(REF)"
+        for i in range(len(float_nums)):
+            plt.plot(time_elapsed, temp_values[i], marker='o', linestyle='-', color=colors[i], label = f"Float {plot_float_nums[i]}")
+    else: 
+        plot_ctd_nums = [str(num) for num in ctd_nums]
+        plot_ctd_nums[0] += "(REF)"
+        for i in range(len(ctd_nums)):
+            plt.plot(time_elapsed, temp_values[i], marker='o', linestyle='-', color=colors[i], label = f"CTD {plot_ctd_nums[i]}")
+    plt.xticks(time_elapsed[::max(1, len(trial_num)//10)])
     all_values = [val for sublist in temp_values for val in sublist]
     y_min = min(all_values)
     y_max = max(all_values)
-    padding = 0.05 * (y_max - y_min)
+    padding = 0.01 * (y_max - y_min)
     plt.ylim(y_min - padding, y_max + padding)
     plt.legend()
-    plt.savefig("temperature_plot.png", dpi=300)
 
-    #reminds user to look at both graphs
+    #creates destinations for log files
+    temp_plot_file = "" 
+    if ctd_only_state == False:
+        for i in range(1,len(float_nums)):
+            temp_plot_file += (str(float_nums[i])+"_")
+    else:
+        for i in range(1,len(ctd_nums)):
+            temp_plot_file += (str(ctd_nums[i])+"_")
+    plt.savefig(temp_plot_file + "temp_plot.png", dpi=300)
+    path_to_temp_file = temp_plot_file + "temp_plot.png"
+    plot_destination_files = []
+    for float_id,ctd_num in zip(float_nums,ctd_nums):
+        if ctd_only_state == False:
+            if len(str(float_id)) == 4:
+                plot_destination_files.append(f"/net/navis/{float_id}/{path_to_temp_file}")
+            else:
+                plot_destination_files.append(f"/net/alace/{float_id}/{path_to_temp_file}")
+        else:
+            plot_destination_files.append(f"/net/alace/SalTestCTDonly/{ctd_num}/{path_to_temp_file}")
+        print()
+    for plot_dest_file in plot_destination_files:
+        print(plot_dest_file)
+        shutil.copyfile(path_to_temp_file,plot_dest_file)
+
+    #
     while True:
         answer = input("Please view the saved images. Does this graph look ok? [yes/no] ")
         if answer == 'yes':
@@ -346,6 +455,22 @@ def plot_data_temperature(trial_num, temp_values, float_nums,time_sleep):
             print("Please enter yes or no.")
     plt.close()
 
+"""
+Behavior:
+    - plots pH data using matplotlib. All pH values for that trial are plotted against the time elapsed in minutes.
+    - saves pH .log in the navis float directory
+Exceptions:
+    - none
+Return:
+    - none
+Parameters:
+    - trial_num: list of sample number
+    - sal_values: list of salinity values over multiple trials.
+    - float nums: list of float ids
+    - time_sleep: list containing time elapsed between each sample
+    - ctd_only_state: boolean CTD only test true or false
+    - ctd_nums: list of all ctd ids
+"""
 def plot_data_pH_Vrs(trial_num, pH_Vrs_values, navis_float_nums,time_sleep):
     #plots temperature against trial number
     time_elapsed = []
@@ -363,18 +488,41 @@ def plot_data_pH_Vrs(trial_num, pH_Vrs_values, navis_float_nums,time_sleep):
     for i in range(len(navis_float_nums)):
         plot_name += (str(navis_float_nums[i]) + '_')
         plt.plot(time_elapsed, pH_Vrs_values[i], marker='o', linestyle='-', color=colors[i], label = f"Float {plot_float_nums[i]}")
-    plt.xticks(time_elapsed[::max(1, len(trial_num)//20)])
+    plt.xticks(time_elapsed[::max(1, len(trial_num)//10)])
     all_values = [val for sublist in pH_Vrs_values for val in sublist]
     y_min = min(all_values)
     y_max = max(all_values)
-    padding = 0.05 * (y_max - y_min)
+    padding = 0.01 * (y_max - y_min)
     plt.ylim(y_min - padding, y_max + padding)
     plt.legend()
-    plot_name += "pH_Vrs_plot.png"
-    plt.savefig(plot_name, dpi=300)
-
+    pH_plot_file = "" 
+    for i in range(1,len(float_nums)):
+        pH_plot_file += (str(float_nums[i])+"_")
+    plt.savefig(pH_plot_file + "pH_plot.png", dpi=300)
+    path_to_pH_file = pH_plot_file + "pH_plot.png"
+    plot_destination_files = []
+    for float_id in navis_float_nums:
+        plot_destination_files.append(f"/net/navis/{float_id}/{path_to_pH_file}")
+    for plot_dest_file in plot_destination_files:
+        shutil.copyfile(path_to_pH_file,plot_dest_file)
     plt.close()
 
+"""
+Behavior:
+    - plots Oxygen data using matplotlib. All Oxygen values for that trial are plotted against the time elapsed in minutes.
+    - saves oxygen .log in the navis float directory
+Exceptions:
+    - none
+Return:
+    - none
+Parameters:
+    - trial_num: list of sample number
+    - sal_values: list of salinity values over multiple trials.
+    - float nums: list of float ids
+    - time_sleep: list containing time elapsed between each sample
+    - ctd_only_state: boolean CTD only test true or false
+    - ctd_nums: list of all ctd ids
+"""
 def plot_data_oxygen(trial_num, Ox_values, navis_float_nums,time_sleep):
     #plots oxygen against time elapsed
     time_elapsed = []
@@ -392,17 +540,25 @@ def plot_data_oxygen(trial_num, Ox_values, navis_float_nums,time_sleep):
     for i in range(len(navis_float_nums)):
         plot_name += (str(navis_float_nums[i]) + '_')
         plt.plot(time_elapsed, Ox_values[i], marker='o', linestyle='-', color=colors[i], label = f"Float {plot_float_nums[i]}")
-    plt.xticks(time_elapsed[::max(1, len(trial_num)//20)])
+    plt.xticks(time_elapsed[::max(1, len(trial_num)//10)])
     all_values = [val for sublist in Ox_values for val in sublist]
     y_min = min(all_values)
     y_max = max(all_values)
-    padding = 0.05 * (y_max - y_min)
+    padding = 0.01 * (y_max - y_min)
     plt.ylim(y_min - padding, y_max + padding)
     plt.legend()
-    plot_name += "Oxygen.png"
-    plt.savefig(plot_name, dpi=300)
-
+    Ox_plot_file = "" 
+    for i in range(1,len(float_nums)):
+        Ox_plot_file += (str(float_nums[i])+"_")
+    plt.savefig(Ox_plot_file + "Oxygen_plot.png", dpi=300)
+    path_to_Ox_file = Ox_plot_file + "Oxygen_plot.png"
+    plot_destination_files = []
+    for float_id in navis_float_nums:
+        plot_destination_files.append(f"/net/navis/{float_id}/{path_to_Ox_file}")
+    for plot_dest_file in plot_destination_files:
+        shutil.copyfile(path_to_Ox_file,plot_dest_file)
     plt.close()
+
 
 """
 Behavior:
@@ -422,10 +578,13 @@ Parameters:
     - sal_values: list of salinity values over multiple trials.
     - temp_values: list of temperature values over multiple trials.
     - press_values: list of pressure values over multiple trials
-    - float nums: list of float ids
-    - files: .log files that are being written to
+    - Ox_values: list of oxygen values over multiple trials
+    - float_nums: list of all float ids
+    - navis_float_nums: list of navis float ids
+    - ctd_nums: list of all ctd ids
+    - ctd_only_state: boolean CTD only test true or false
 """
-def analyze_data(trial_num, sal_values,temp_values,press_values,Ox_values, float_nums, navis_float_nums,files):
+def analyze_data(trial_num, sal_values,temp_values,press_values,Ox_values, float_nums, navis_float_nums,files,ctd_nums,ctd_only_state):
     salinity_averages = []
     questionable = []
     way_off = []
@@ -442,9 +601,14 @@ def analyze_data(trial_num, sal_values,temp_values,press_values,Ox_values, float
     temp_ref_std_dev = np.std(temp_values[0])
     press_ref_std_dev = np.std(press_values[0])
 
-    #loops through each float that is not reference float, and compares it agsint the reference float
+    #loops through each float that is not reference float, and compares it against the reference float
     for i in range(1,len(files)):
-        print("float: " + str(float_nums[i]))
+        if ctd_only_state == False:
+            print("float: " + str(float_nums[i]))
+            chart_header = float_nums.copy()
+        else:
+            print("CTD: " + str(ctd_nums[i]))
+            chart_header = ctd_nums.copy()
         data = []
         gap = "  "
         sal_test_average = (sum(sal_values[i])/trial_count)
@@ -470,21 +634,21 @@ def analyze_data(trial_num, sal_values,temp_values,press_values,Ox_values, float
         print()
         diff = abs(sal_test_average - sal_ref_average)
         if diff > 0.008:
-            way_off.append(float_nums[i])
+            way_off.append(chart_header[i])
         elif 0.005 < diff <= 0.008:
-            questionable.append(float_nums[i])
+            questionable.append(chart_header[i])
         else:
-            acceptable.append(float_nums[i])
+            acceptable.append(chart_header[i])
         
-    header = float_nums.copy()
+    header = chart_header.copy()
     header[0] = str(header[0]) + "(REF)"
     outer = []
     print("average salinity difference(horizontal-vertical): ")
-    for floats in range(len(float_nums)):
+    for i in range(len(chart_header)):
         inner = []
-        for second_layer in range (len(float_nums)):
-            difference = salinity_averages[floats] - salinity_averages[second_layer]
-            difference = round(difference, 3)
+        for second_layer in range(len(chart_header)):
+            difference = salinity_averages[i] - salinity_averages[second_layer]
+            difference = round(difference, 4)
             inner.append(difference)
         outer.append(inner)
     print((tabulate(outer, headers = header, showindex = header, tablefmt = "plain")))
@@ -495,9 +659,14 @@ def analyze_data(trial_num, sal_values,temp_values,press_values,Ox_values, float
         files[i].write("\n")       
         files[i].write(tabulate(outer, headers = header, showindex = header, tablefmt = "plain"))
     print()
-    print("floats in acceptable salinity range(x < 0.005): " + str(acceptable))
-    print("floats in questionable salinity range(0.005 < x < 0.008): " + str(questionable))
-    print("floats with salinities that are way off(x>0.008): " + str(way_off))
+    if ctd_only_state == False:
+        print("floats in acceptable salinity range(x < 0.005): " + str(acceptable))
+        print("floats in questionable salinity range(0.005 < x < 0.008): " + str(questionable))
+        print("floats with salinities that are way off(x>0.008): " + str(way_off))
+    else:
+        print("CTDs in acceptable salinity range(x < 0.005): " + str(acceptable))
+        print("CTDs in questionable salinity range(0.005 < x < 0.008): " + str(questionable))
+        print("CTDs with salinities that are way off(x>0.008): " + str(way_off))
     print()
     if navis_float_nums:
         for i, navis_id in enumerate(navis_float_nums):
@@ -512,7 +681,7 @@ def analyze_data(trial_num, sal_values,temp_values,press_values,Ox_values, float
             # step in windows of 10 samples
             for j in range(0, trials, 10):
                 window = oxygen_data[j:j+10]
-                if len(window) == 10:  # only full windows
+                if len(window) == 10:
                     segment_stds.append(np.std(window))
 
             if segment_stds:
@@ -540,10 +709,10 @@ if __name__ == "__main__":
     print("Number of trials:", num_tests)
     print()
     
-    locations,trial_num, sal_values, temp_values,pH_Vrs_values,Ox_values, float_nums,navis_float_nums,time_sleep = capture_data(ports, num_tests)
-    plot_data_salinity(trial_num,sal_values,float_nums,locations,time_sleep)
-    plot_data_temperature(trial_num, temp_values, float_nums,time_sleep)
+    locations,trial_num, sal_values, temp_values,pH_Vrs_values,Ox_values, float_nums,navis_float_nums,time_sleep,ctd_only_state,ctd_nums = capture_data(ports, num_tests)
     if navis_float_nums: 
-        plot_data_pH_Vrs(trial_num,pH_Vrs_values, navis_float_nums,time_sleep)
-        plot_data_oxygen(trial_num, Ox_values, navis_float_nums,time_sleep)
+        plot_data_pH_Vrs(trial_num,pH_Vrs_values, navis_float_nums,locations,time_sleep)
+        plot_data_oxygen(trial_num, Ox_values, navis_float_nums,locations,time_sleep)
+    plot_data_salinity(trial_num,sal_values,float_nums,locations,time_sleep,ctd_only_state,ctd_nums)
+    plot_data_temperature(trial_num, temp_values, float_nums,locations,time_sleep,ctd_only_state,ctd_nums)
 
