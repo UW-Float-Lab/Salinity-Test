@@ -113,7 +113,7 @@ def capture_data(com_ports, num_tests):
         parts = out.split()
         for i in range(len(parts)):
             if 'number:' in parts[i]:
-                part = parts[i+1]
+                part = parts[i+1].strip('[]')
         ctd_nums.append(int(part))
     ctd_only = input("Is this a CTD only salinities batch? (y/n)").strip().upper()
     if ctd_only == 'N':
@@ -496,8 +496,8 @@ def plot_data_pH_Vrs(trial_num, pH_Vrs_values, navis_float_nums,time_sleep):
     plt.ylim(y_min - padding, y_max + padding)
     plt.legend()
     pH_plot_file = "" 
-    for i in range(1,len(float_nums)):
-        pH_plot_file += (str(float_nums[i])+"_")
+    for i in range(1,len(navis_float_nums)):
+        pH_plot_file += (str(navis_float_nums[i])+"_")
     plt.savefig(pH_plot_file + "pH_plot.png", dpi=300)
     path_to_pH_file = pH_plot_file + "pH_plot.png"
     plot_destination_files = []
@@ -548,8 +548,8 @@ def plot_data_oxygen(trial_num, Ox_values, navis_float_nums,time_sleep):
     plt.ylim(y_min - padding, y_max + padding)
     plt.legend()
     Ox_plot_file = "" 
-    for i in range(1,len(float_nums)):
-        Ox_plot_file += (str(float_nums[i])+"_")
+    for i in range(1,len(navis_float_nums)):
+        Ox_plot_file += (str(navis_float_nums[i])+"_")
     plt.savefig(Ox_plot_file + "Oxygen_plot.png", dpi=300)
     path_to_Ox_file = Ox_plot_file + "Oxygen_plot.png"
     plot_destination_files = []
@@ -711,8 +711,8 @@ if __name__ == "__main__":
     
     locations,trial_num, sal_values, temp_values,pH_Vrs_values,Ox_values, float_nums,navis_float_nums,time_sleep,ctd_only_state,ctd_nums = capture_data(ports, num_tests)
     if navis_float_nums: 
-        plot_data_pH_Vrs(trial_num,pH_Vrs_values, navis_float_nums,locations,time_sleep)
-        plot_data_oxygen(trial_num, Ox_values, navis_float_nums,locations,time_sleep)
+        plot_data_pH_Vrs(trial_num,pH_Vrs_values, navis_float_nums,time_sleep)
+        plot_data_oxygen(trial_num, Ox_values, navis_float_nums,time_sleep)
     plot_data_salinity(trial_num,sal_values,float_nums,locations,time_sleep,ctd_only_state,ctd_nums)
     plot_data_temperature(trial_num, temp_values, float_nums,locations,time_sleep,ctd_only_state,ctd_nums)
 
